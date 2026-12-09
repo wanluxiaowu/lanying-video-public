@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="澜影">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#ffd27a"/>
+      <stop offset="0.5" stop-color="#ff8a3d"/>
+      <stop offset="1" stop-color="#ff5b3d"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e0356b"/>
+      <stop offset="1" stop-color="#7c1338"/>
+    </linearGradient>
+    <linearGradient id="sail" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#fff0e6"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fffbe0"/>
+      <stop offset="0.7" stop-color="#ffe6a8" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#ffd48a" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="tile">
+      <rect width="64" height="64" rx="15.5"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <!-- 天空 -->
+    <rect width="64" height="42" fill="url(#sky)"/>
+    <!-- 落日 -->
+    <circle cx="45" cy="24" r="10" fill="url(#sun)"/>
+    <!-- 海面 -->
+    <rect y="41" width="64" height="23" fill="url(#sea)"/>
+    <!-- 白帆 / 播放三角 -->
+    <path d="M17.6 13.2c0-1.44 1.6-2.33 2.8-1.58l17.4 10.62c1.22.75 1.22 2.53 0 3.28L20.4 36.14c-1.2.75-2.8-.14-2.8-1.58z"
+          fill="url(#sail)"/>
+    <!-- 海浪 -->
+    <path d="M-2 47.6c3.6 0 3.6-2.9 7.2-2.9s3.6 2.9 7.2 2.9 3.6-2.9 7.2-2.9 3.6 2.9 7.2 2.9 3.6-2.9 7.2-2.9 3.6 2.9 7.2 2.9 3.6-2.9 7.2-2.9 3.6 2.9 7.2 2.9 3.6-2.9 7.2-2.9"
+          fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" opacity="0.92"/>
+    <path d="M-2 55.4c3.6 0 3.6-2.9 7.2-2.9s3.6 2.9 7.2 2.9 3.6-2.9 7.2-2.9 3.6 2.9 7.2 2.9 3.6-2.9 7.2-2.9 3.6 2.9 7.2 2.9 3.6-2.9 7.2-2.9 3.6 2.9 7.2 2.9 3.6-2.9 7.2-2.9"
+          fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.45"/>
+  </g>
+</svg>

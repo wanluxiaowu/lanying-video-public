@@ -1,0 +1,20 @@
+services:
+  haishi:
+    build: .
+    image: haishi-video:latest
+    container_name: haishi
+    restart: unless-stopped
+    ports:
+      - "8899:8899"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8899"
+      TZ: Asia/Shanghai
+    volumes:
+      - ./data:/app/data        # 索引快照，重启不用重建
+      - ./config:/app/config    # 采集源 + 家庭口令
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

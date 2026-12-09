@@ -1,0 +1,15 @@
+{
+  "name": "lanying-video",
+  "version": "1.0.0",
+  "private": true,
+  "description": "澜影 · 全网多线路影视聚合站（零依赖 Node 后端 + 原生前端）",
+  "type": "module",
+  "main": "server/index.mjs",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "dev": "node --watch server/index.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

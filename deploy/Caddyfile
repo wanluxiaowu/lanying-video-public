@@ -1,0 +1,18 @@
+# Caddy 反向代理（自动申请 HTTPS 证书）
+# 用法：apt install -y caddy  →  改下面的域名  →  cp 到 /etc/caddy/Caddyfile  →  systemctl reload caddy
+video.example.com {
+	encode gzip zstd
+
+	# 播放列表 / 分片代理 / 整集下载：不缓存、不缓冲
+	@stream path /api/hls* /api/seg* /api/dl*
+	reverse_proxy @stream 127.0.0.1:8899 {
+		flush_interval -1
+	}
+
+	reverse_proxy 127.0.0.1:8899
+
+	log {
+		output file /var/log/caddy/haishi.log
+		format console
+	}
+}

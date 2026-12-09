@@ -1,0 +1,9 @@
+node_modules
+data
+shots
+tools
+bin
+*.cmd
+*.png
+.git
+.gitignore

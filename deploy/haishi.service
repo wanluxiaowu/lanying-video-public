@@ -1,0 +1,25 @@
+[Unit]
+Description=Lanying (澜影) - free video aggregator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=haishi
+Group=haishi
+WorkingDirectory=/opt/haishi-video
+Environment=NODE_ENV=production
+Environment=HOST=0.0.0.0
+Environment=PORT=8899
+Environment=TZ=Asia/Shanghai
+ExecStart=/usr/bin/node server/index.mjs
+Restart=always
+RestartSec=5
+# 轻量加固：只允许写 data 目录
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/haishi-video/data /opt/haishi-video/config
+
+[Install]
+WantedBy=multi-user.target

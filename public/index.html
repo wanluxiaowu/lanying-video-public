@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>澜影 · 免费高清影视聚合</title>
+<meta name="description" content="澜影：全网多线路影视聚合，电影、电视剧、综艺、动漫、短剧、纪录片全部免费，无需注册、无广告弹窗，多源备份不卡顿。" />
+<meta name="keywords" content="澜影,免费电影,在线观看,高清影视,电视剧,动漫,综艺,短剧,m3u8,多线路" />
+<meta name="theme-color" content="#0b0d12" />
+<link rel="icon" href="/assets/img/logo.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/assets/img/logo.svg" />
+<link rel="stylesheet" href="/assets/css/app.css?v=34" />
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <button class="back-btn" id="backBtn" type="button" aria-label="返回" title="返回上一页">←</button>
+    <a class="logo" href="/" data-link>
+      <img class="logo-mark" src="/assets/img/logo.svg" width="32" height="32" alt="" />
+      <span class="logo-text" id="brandText">澜影</span>
+    </a>
+    <nav class="nav" id="nav"></nav>
+    <form class="searchbox" id="searchForm" role="search">
+      <input id="q" name="wd" type="search" placeholder="搜索片名 / 演员 / 导演" autocomplete="off" />
+      <button type="submit" aria-label="搜索">搜索</button>
+    </form>
+    <div class="top-actions">
+      <button class="profile-btn" id="profileBtn" type="button" title="账号 / 我的记录">
+        <span class="profile-ava" id="profileEmoji">🙂</span>
+        <span class="profile-name" id="profileName">我</span>
+      </button>
+      <a href="/history" class="ghost-btn" data-link>历史记录</a>
+      <a href="/fav" class="ghost-btn" data-link>收藏</a>
+      <a href="/sources" class="ghost-btn" data-link>片源 <span class="online-dot" id="onlineDot"></span><span id="onlineText">--</span></a>
+    </div>
+  </div>
+</header>
+
+<main id="app" class="app">
+  <div class="loading-hero">
+    <div class="spinner"></div>
+    <p>正在聚合片源…</p>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p class="foot-line">
+      <span id="footBrand">澜影</span> · 多线路聚合 · 全部免费 · 无需注册 · 无广告弹窗
+    </p>
+    <p class="foot-weak">
+      本站为自建技术研究项目，不存储、不上传任何视频文件，也不提供资源下载；所有播放地址均由第三方公开采集接口实时返回，
+      版权归原作者与出品方所有。若权利人认为内容侵权，请自行在「片源管理」中移除对应采集源。
+    </p>
+  </div>
+</footer>
+
+<div id="toast" class="toast"></div>
+
+<!-- hls.js 由播放页按需加载（见 app.js 的 ensureHls），首屏省 122KB(gzip) -->
+<script type="module" src="/assets/js/app.js?v=34"></script>
+</body>
+</html>

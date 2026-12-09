@@ -1,0 +1,21 @@
+{
+  "_说明": "复制本文件为 sources.json 后修改。api 填苹果CMS/海洋CMS V10 标准的采集接口地址，形如 https://your-api.example.com/api.php/provide/vod/",
+  "site": {
+    "name": "示例影视站",
+    "slogan": "多源聚合 · 零依赖部署",
+    "port": 8899,
+    "accessKey": "",
+    "indexDepth": 3,
+    "blockedTypes": []
+  },
+  "sources": [
+    {
+      "key": "demo",
+      "name": "示例资源",
+      "api": "https://your-api.example.com/api.php/provide/vod/",
+      "enabled": true,
+      "weight": 100,
+      "pool": "demo"
+    }
+  ]
+}
