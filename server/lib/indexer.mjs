@@ -472,9 +472,9 @@ export class Indexer {
     this.state.message = '最新片源就绪';
     this.store.saveSnapshot();
     await this.buildQueue();
-    // 先把电影类补齐，再交给常驻队列慢慢跑
+    // 先把电影类补齐，再交给常驻队列慢慢跑（每分类抓几页，可在页面「抓取设置」里调）
     this.state.message = '正在补全电影分类';
-    await this.processQueue(60, 3);
+    await this.processQueue(60, this.registry.site.crawlPages || 2);
     this.state.message = '索引就绪';
     this.homeCache.exp = 0;
     return this.store.size;
@@ -500,7 +500,7 @@ export class Indexer {
       this.timers.push(
         setInterval(() => {
           if (this.stopped) return;
-          this.processQueue(1, 2).catch((e) => this.pushError(e.message.slice(0, 50)));
+          this.processQueue(1, this.registry.site.crawlPages || 2).catch((e) => this.pushError(e.message.slice(0, 50)));
         }, 3500)
       );
       this.timers.push(

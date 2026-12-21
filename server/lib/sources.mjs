@@ -49,6 +49,19 @@ export class SourceRegistry {
     fs.writeFileSync(this.configPath, JSON.stringify(data, null, 2), 'utf8');
   }
 
+  /** 抓取深度设置（页面的「抓取设置」保存时调用，写入配置文件） */
+  setSite(patch = {}) {
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(v)));
+    if (patch.indexDepth !== undefined && Number.isFinite(Number(patch.indexDepth))) {
+      this.site.indexDepth = clamp(Number(patch.indexDepth), 1, 50);
+    }
+    if (patch.crawlPages !== undefined && Number.isFinite(Number(patch.crawlPages))) {
+      this.site.crawlPages = clamp(Number(patch.crawlPages), 1, 10);
+    }
+    this.save();
+    return this.site;
+  }
+
   ensureHealth(key) {
     if (!this.health.has(key)) {
       this.health.set(key, { ok: false, ms: 0, total: 0, fails: 0, lastOk: 0, lastTry: 0, error: '等待探测' });

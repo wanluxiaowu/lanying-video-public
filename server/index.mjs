@@ -295,7 +295,14 @@ async function handleDetailLines(req, res, u) {
 }
 
 function handleSourcesGet(req, res) {
-  json(res, { ok: true, sources: registry.publicInfo(), indexer: indexer.status(), stats: store.stats(), authEnabled: auth.enabled });
+  json(res, {
+    ok: true,
+    sources: registry.publicInfo(),
+    indexer: indexer.status(),
+    stats: store.stats(),
+    authEnabled: auth.enabled,
+    crawl: { indexDepth: registry.site.indexDepth || 10, crawlPages: registry.site.crawlPages || 2 },
+  });
 }
 
 async function handleSourcesPost(req, res) {
@@ -353,6 +360,10 @@ async function handleSourcesPost(req, res) {
     if (action === 'reindex') {
       indexer.warmup().catch(() => {});
       return json(res, { ok: true, message: '已开始重建索引' });
+    }
+    if (action === 'settings') {
+      const site = registry.setSite(body);
+      return json(res, { ok: true, crawl: { indexDepth: site.indexDepth || 10, crawlPages: site.crawlPages || 2 }, message: '已保存，下一次抓取起生效' });
     }
     return fail(res, '未知操作：' + action);
   } catch (e) {

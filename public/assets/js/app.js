@@ -1765,11 +1765,24 @@ async function renderSources() {
     </div>
 
     <div class="card-box">
+      <div class="panel-head"><h3>抓取设置</h3></div>
+      <p class="desc" style="margin-top:0">数字越大，收录的片子越多，首轮预热与后台补全也越久。改完点保存，<b>下一次抓取起自动生效</b>，不用重启。</p>
+      <div class="inline-form" style="align-items:center">
+        <label class="desc" style="margin:0;display:flex;align-items:center;gap:8px;white-space:nowrap">首轮深度
+          <input class="input" id="stDepth" type="number" min="1" max="50" value="${data.crawl?.indexDepth || 10}" style="width:86px" /> 页 / 每个源</label>
+        <label class="desc" style="margin:0;display:flex;align-items:center;gap:8px;white-space:nowrap">分类深度
+          <input class="input" id="stPages" type="number" min="1" max="10" value="${data.crawl?.crawlPages || 2}" style="width:86px" /> 页 / 每个分类</label>
+        <button class="btn btn-primary btn-sm" id="stSave">保存设置</button>
+      </div>
+      <p class="desc" style="margin:10px 0 0">提示：首轮深度只影响启动/重建时抓“最新”列表的页数；日常增长主要靠「分类深度」——后台队列会按 电影 / 剧集 / 综艺 … 逐个分类往下翻。</p>
+    </div>
+
+    <div class="card-box">
       <div class="panel-head"><h3>使用说明</h3></div>
       <div class="desc">
         <p style="margin:0 0 8px">· 全部内容免费，不需要注册、没有会员、没有付费解锁，也没有贴片广告。</p>
         <p style="margin:0 0 8px">· 播放走 m3u8（HLS）直链；若浏览器直连被片源限制，会自动切到本地代理（<span class="mono">/api/hls</span>）中转。</p>
-        <p style="margin:0 0 8px">· 索引默认每个源抓前 ${state.boot?.site?.indexDepth || 10} 页；想收录更多，改 <span class="mono">config/sources.json</span> 里的 <span class="mono">indexDepth</span> 后重启。</p>
+        <p style="margin:0 0 8px">· 索引是滚雪球式增长的：启动时每个源先抓最新 ${data.crawl?.indexDepth || 10} 页打底，之后后台按分类逐类补全（每个分类每轮 ${data.crawl?.crawlPages || 2} 页）。想收录更多，直接在上面「抓取设置」里把数字调大保存即可。</p>
         <p style="margin:0">· 本页面数据实时来自各采集站接口，条目可用性取决于对方；失效线路可在播放页换线路。</p>
       </div>
     </div>
@@ -1821,6 +1834,24 @@ async function renderSources() {
       toast(e.message, true);
     }
   };
+
+  // 抓取设置：首轮深度 / 分类深度，保存即写入 config，下一次抓取生效
+  const stSave = $('#stSave');
+  if (stSave) {
+    stSave.onclick = async () => {
+      const d = Number($('#stDepth').value);
+      const p = Number($('#stPages').value);
+      if (!Number.isFinite(d) || d < 1 || d > 50) return toast('首轮深度请填 1~50', true);
+      if (!Number.isFinite(p) || p < 1 || p > 10) return toast('分类深度请填 1~10', true);
+      try {
+        const r = await post({ action: 'settings', indexDepth: d, crawlPages: p });
+        toast(`已保存：首轮 ${r.crawl.indexDepth} 页/源，分类 ${r.crawl.crawlPages} 页/分类`);
+        renderSources();
+      } catch (e) {
+        toast(e.message, true);
+      }
+    };
+  }
 
   $('#nsAdd').onclick = async () => {
     const key = $('#nsKey').value.trim();
