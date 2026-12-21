@@ -111,11 +111,35 @@ export class Store {
     return out;
   }
 
+  /**
+   * 每部「作品」（按归一化标题）的规范分类：取权重最高那个源给它的分类。
+   * 与 groupItems() 选代表（members[0]）的规则一致，保证
+   * 「首页作品数 = 各分类页作品数之和」。
+   */
+  canonCats() {
+    const key = this.items.size + ':' + this.updatedAt;
+    if (this._canonCache && this._canonCache.key === key) return this._canonCache.map;
+    const best = new Map();
+    for (const it of this.items.values()) {
+      const norm = it.norm || normName(it.name);
+      const w = this.srcWeight(it);
+      const cur = best.get(norm);
+      if (!cur || w > cur.w) best.set(norm, { cat: it.cat, w });
+    }
+    const map = new Map();
+    for (const [k, v] of best) map.set(k, v.cat);
+    this._canonCache = { key, map };
+    return map;
+  }
+
   filter({ cat, type, area, year, wd }) {
     const out = [];
     const nwd = wd ? normName(wd) : '';
+    const wantCat = cat && cat !== 'all' ? cat : '';
+    const canon = wantCat ? this.canonCats() : null;
     for (const it of this.items.values()) {
-      if (cat && cat !== 'all' && it.cat !== cat) continue;
+      // 分类按「作品」的规范分类判断（而不是逐条记录），避免一部片被两个分类重复计数
+      if (wantCat && canon.get(it.norm || normName(it.name)) !== wantCat) continue;
       if (type && it.type !== type) continue;
       if (area && it.area !== area) continue;
       if (year && it.year !== year) continue;
