@@ -1,5 +1,16 @@
 # Caddy 反向代理（自动申请 HTTPS 证书）
 # 用法：apt install -y caddy  →  改下面的域名  →  cp 到 /etc/caddy/Caddyfile  →  systemctl reload caddy
+#
+# 全局选项：只开 HTTP/1.1 和 HTTP/2，关掉 HTTP/3（QUIC/UDP 443）。
+# 原因：Caddy 默认会发 Alt-Svc: h3=":443"，浏览器会记住并改用 UDP 443 重连；
+# 而云服务器安全组通常只放行了 TCP 443，UDP 被丢 → 浏览器表现为"响应时间太长 / ERR_CONNECTION_TIMED_OUT"，
+# 但无痕窗口/别的浏览器（没缓存 Alt-Svc）又能打开。关掉 h3 最省事。
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
 video.example.com {
 	encode gzip zstd
 
