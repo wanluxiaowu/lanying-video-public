@@ -1525,7 +1525,27 @@ function initPlayer({ video, overlay, it, line, epIdx }) {
     }
 
     if (isHls && window.Hls && window.Hls.isSupported()) {
-      hls = new Hls({ maxBufferLength: 30, manifestLoadingTimeOut: 15000, fragLoadingTimeOut: 20000 });
+      hls = new Hls({
+        // 缓冲策略：向前多留一些，抖动时不容易断粮
+        maxBufferLength: 90,          // 目标缓冲 90 秒（原来 30 秒，稍一抖动就卡）
+        maxMaxBufferLength: 180,
+        maxBufferSize: 80 * 1000 * 1000,
+        backBufferLength: 30,         // 已播过的只留 30 秒，省内存
+        startFragPrefetch: true,      // 起播时预取第一个分片
+        abrEwmaDefaultEstimate: 2e6,  // 初始带宽估计抬高一点，起播更快选中清晰档
+        capLevelToPlayerSize: true,   // 手机小屏不拉 1080p，省流量也更顺
+        maxBufferHole: 0.5,           // 分片间小缝隙直接跳过，不因几十毫秒空洞卡住
+        maxFragLookUpTolerance: 0.4,  // 拖动定位时容忍度放大，落点更快
+        highBufferWatchdogPeriod: 1,  // 缓冲卡死检测从 2 秒缩到 1 秒
+        nudgeMaxRetry: 8,
+        lowLatencyMode: false,
+        enableWorker: true,
+        manifestLoadingTimeOut: 12000,
+        manifestLoadingMaxRetry: 3,
+        levelLoadingTimeOut: 12000,
+        fragLoadingTimeOut: 25000,
+        fragLoadingMaxRetry: 4,
+      });
       hls.loadSource(a.url);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -1549,6 +1569,7 @@ function initPlayer({ video, overlay, it, line, epIdx }) {
   // 继续上次进度
   const resume = localRead('resume', {});
   const key = it.key || it.src + ':' + it.id;
+  let lastResumeSave = 0;
   video.addEventListener('loadedmetadata', () => {
     const r = resume[key];
     if (r && r.ep === epIdx && r.t > 20 && Math.abs((video.duration || 0) - r.t) > 30) {
@@ -1558,11 +1579,14 @@ function initPlayer({ video, overlay, it, line, epIdx }) {
   }, { once: true });
 
   video.addEventListener('timeupdate', () => {
-    if (!video.paused) {
-      const store = localRead('resume', {});
-      store[key] = { ep: epIdx, t: Math.floor(video.currentTime), at: Date.now() };
-      localWrite('resume', store);
-    }
+    if (video.paused) return;
+    // 原来每次 timeupdate（约每秒 4 次）都 JSON.stringify 写 localStorage，低端机上会掉帧；改成 5 秒一次
+    const now = Date.now();
+    if (now - lastResumeSave < 5000) return;
+    lastResumeSave = now;
+    const store = localRead('resume', {});
+    store[key] = { ep: epIdx, t: Math.floor(video.currentTime), at: now };
+    localWrite('resume', store);
   });
 
   video.addEventListener('ended', () => {
@@ -1570,15 +1594,84 @@ function initPlayer({ video, overlay, it, line, epIdx }) {
     const next = $('#nextEp');
     if (next) next.click();
   });
-  video.addEventListener('playing', hideOverlay);
-  video.addEventListener('waiting', () => showOverlay('缓冲中…', '片源加载较慢，稍等一下或切换线路'));
-  video.addEventListener('canplay', hideOverlay);
-  video.addEventListener('error', () => {
-    if (attempt + 1 < attempts.length) start(attempt + 1);
-    else showOverlay('播放失败', '换条线路吧。', true);
+
+  /* ---------- 缓冲 / 拖动 的即时反馈（不要在每次短暂卡顿时盖满屏） ---------- */
+  const hudEl2 = $('#hud');
+  let hud2Timer = null;
+  const showHud2 = (text, ms = 0) => {
+    if (!hudEl2) return;
+    clearTimeout(hud2Timer);
+    hudEl2.textContent = text;
+    hudEl2.classList.add('on');
+    if (ms) hud2Timer = setTimeout(() => hudEl2.classList.remove('on'), ms);
+  };
+  const hideHud2 = () => {
+    if (!hudEl2) return;
+    clearTimeout(hud2Timer);
+    hudEl2.classList.remove('on');
+    hud2Timer = setTimeout(() => { if (hudEl2 && !hudEl2.classList.contains('on')) hudEl2.textContent = ''; }, 200);
+  };
+
+  let bufTimer = null;      // 缓冲遮罩防抖
+  let waitingNow = false;   // 当前是否处于等待数据状态
+  let overlayLocked = false; // 出错/重试遮罩，别被自动 hide 掉
+
+  const armBuffering = () => {
+    waitingNow = true;
+    if (bufTimer) return;
+    // 600ms 内恢复就不打扰；超过才显示"缓冲中"
+    bufTimer = setTimeout(() => {
+      bufTimer = null;
+      if (!waitingNow || destroyed || overlayLocked) return;
+      showOverlay('缓冲中…', '网络抖动，正在等数据；如果一直这样，换一条线路试试');
+    }, 600);
+  };
+  const clearBuffering = () => {
+    waitingNow = false;
+    if (bufTimer) { clearTimeout(bufTimer); bufTimer = null; }
+    if (!overlayLocked) hideOverlay();
+  };
+
+  video.addEventListener('waiting', armBuffering);
+  video.addEventListener('stalled', armBuffering);
+  video.addEventListener('playing', () => { clearBuffering(); hideHud2(); });
+  video.addEventListener('canplay', () => { if (!video.seeking) clearBuffering(); });
+
+  // 拖动进度条：立刻显示目标时间，1 秒内没就绪就提示"正在缓冲"
+  let seekTimer = null;
+  video.addEventListener('seeking', () => {
+    const t = video.currentTime || 0;
+    showHud2(`⏩ 跳转到 ${fmtDur(t)}`);
+    clearTimeout(seekTimer);
+    seekTimer = setTimeout(() => {
+      if (!video.seeking || destroyed) return;
+      showHud2(`⏳ 正在缓冲 ${fmtDur(video.currentTime || 0)}…`);
+    }, 900);
+  });
+  video.addEventListener('seeked', () => {
+    clearTimeout(seekTimer);
+    if (video.readyState >= 3) { hideHud2(); if (!overlayLocked) hideOverlay(); }
+    // readyState 不足时交给 waiting/缓冲防抖处理
   });
 
-  retryBtn.onclick = () => start(0);
+  // 出错遮罩要锁住，不能被 canplay 等自动隐藏
+  const origShowOverlay = showOverlay;
+  const lockedShow = (title, desc, retry = false) => {
+    overlayLocked = true;
+    origShowOverlay(title, desc, retry);
+  };
+  const lockedHide = () => {
+    overlayLocked = false;
+    hideOverlay();
+  };
+  // 把 start() 里的出错路径接到加锁版本
+  retryBtn.onclick = () => { overlayLocked = false; start(0); };
+
+  video.addEventListener('error', () => {
+    if (attempt + 1 < attempts.length) start(attempt + 1);
+    else lockedShow('播放失败', '换条线路吧。', true);
+  });
+
   start(0);
 }
 
@@ -1939,7 +2032,7 @@ function renderAccounts() {
         <div class="member-card" style="align-items:flex-start;flex-direction:column;gap:12px">
           <div class="mc-name" style="font-size:14px">＋ 新增家庭成员</div>
           <div class="inline-form" style="margin:0;width:100%">
-            <input class="input" id="nuName" placeholder="账号名（比如 livingroom）" style="flex:1 1 160px" />
+            <input class="input" id="nuName" placeholder="账号名（比如 妈妈）" style="flex:1 1 160px" />
             <input class="input" id="nuPass" type="text" placeholder="初始密码（至少 4 位）" style="flex:1 1 160px" />
             <button class="btn btn-primary btn-sm" id="nuAdd">创建账号</button>
           </div>
