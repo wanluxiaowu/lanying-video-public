@@ -368,6 +368,9 @@ function renderNav(active) {
 }
 
 function renderTopStatus(sources) {
+  // 顶栏「片源 ● N/M」只给管理员看（游客 / 普通成员没有片源管理入口）
+  const srcLink = document.querySelector('.topbar a[href="/sources"]');
+  if (srcLink) srcLink.style.display = state.boot?.user?.role === 'admin' ? '' : 'none';
   if (!sources) return;
   const online = sources.filter((s) => s.online).length;
   const dot = $('#onlineDot');
@@ -1679,6 +1682,11 @@ function initPlayer({ video, overlay, it, line, epIdx }) {
 async function renderSources() {
   document.title = `片源管理 - ${brand()}`;
   renderNav();
+  // 只有管理员能进；游客 / 普通成员直接给锁定页（服务端同样会 403）
+  if (user()?.role !== 'admin') {
+    $('#app').innerHTML = `<div class="wrap"><div class="empty"><div class="big">🔒</div><p>只有管理员能管理片源。</p></div></div>`;
+    return;
+  }
   $('#app').innerHTML = `<div class="wrap"><div class="loading-hero"><div class="spinner"></div><p>读取片源状态…</p></div></div>`;
   let data;
   try {

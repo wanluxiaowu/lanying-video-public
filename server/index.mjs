@@ -206,6 +206,8 @@ async function handleGuestLogin(req, res) {
 
 // ---------- API ----------
 function handleBootstrap(req, res) {
+  const info = registry.publicInfo();
+  const isAdmin = req.user && req.user.role === 'admin';
   json(res, {
     ok: true,
     site: {
@@ -218,7 +220,8 @@ function handleBootstrap(req, res) {
     user: req.user || null,
     accounts: users.count,
     cats: CATS,
-    sources: registry.publicInfo(),
+    // 普通成员/游客只需要名字和在线状态；采集接口地址等管理信息只给管理员
+    sources: isAdmin ? info : info.map(({ key, name, online }) => ({ key, name, online })),
     stats: store.stats(),
     indexer: indexer.status(),
   });
@@ -860,6 +863,8 @@ const server = http.createServer(async (req, res) => {
       return json(res, { ok: true, ...(await indexer.probeLines({ src, id })) });
     }
     if (p === '/api/sources') {
+      // 片源管理（看状态、增删改、改口令、调抓取深度）只允许管理员：游客和普通成员一律 403
+      if (!me || me.role !== 'admin') return fail(res, '只有管理员能管理片源', 403);
       if (req.method === 'POST') return await handleSourcesPost(req, res);
       return handleSourcesGet(req, res);
     }
@@ -868,7 +873,10 @@ const server = http.createServer(async (req, res) => {
       const limit = Number(u.searchParams.get('limit') || 12);
       return json(res, { ok: true, type, items: store.rank(type, limit) });
     }
-    if (p === '/api/stats') return json(res, { ok: true, stats: store.stats(), indexer: indexer.status(), sources: registry.publicInfo() });
+    if (p === '/api/stats') {
+      if (!me || me.role !== 'admin') return fail(res, '只有管理员能查看', 403);
+      return json(res, { ok: true, stats: store.stats(), indexer: indexer.status(), sources: registry.publicInfo() });
+    }
     if (p === '/api/health') {
       await indexer.healthTick().catch(() => {});
       return json(res, { ok: true, sources: registry.publicInfo() });
