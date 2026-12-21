@@ -2,7 +2,7 @@
 const state = {
   boot: null,
   hls: null,
-  carouselTimer: null,
+  route: 0,
   player: null,
 };
 // 展开状态：筛选行 / 超长剧集列表
@@ -46,10 +46,10 @@ function toast(msg, isErr = false) {
   el._t = setTimeout(() => (el.className = 'toast'), 2600);
 }
 
-async function api(path, params) {
+async function api(path, params, signal) {
   const u = new URL(path, location.origin);
   if (params) for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, v);
-  const res = await fetch(u.toString(), { headers: { Accept: 'application/json' } });
+  const res = await fetch(u.toString(), { signal, headers: { Accept: 'application/json' } });
   if (res.status === 401) {
     location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search);
     throw new Error('需要访问口令');
@@ -245,22 +245,16 @@ async function migrateLocalToAccount() {
 
 /* ---------------- 账号菜单 ---------------- */
 function renderAccountChip() {
-  const u = state.boot?.user;
-  if (!u) return;
-  const ava = $('#profileEmoji');
-  const nm = $('#profileName');
-  if (ava) {
-    ava.textContent = u.guest ? '👋' : (u.name || '我').slice(0, 1);
-    ava.style.background = u.guest
-      ? 'linear-gradient(140deg, #8b93a7, #5f6778)'
-      : 'linear-gradient(140deg, var(--accent), var(--accent-2))';
-  }
-  if (nm) nm.textContent = u.guest ? '游客' : u.name;
+  const btn = $('#profileBtn');
+  btn.textContent = isGuest() ? '客' : meName().slice(0, 1);
+  btn.setAttribute('aria-label', meName() + '的账号菜单');
+  btn.title = meName();
 }
 
 function closeAccountMenu() {
   const m = $('#accountMenu');
   if (m) m.remove();
+  $('#profileBtn').setAttribute('aria-expanded', 'false');
   document.removeEventListener('click', outsideAccountMenu, true);
 }
 function outsideAccountMenu(e) {
@@ -271,13 +265,15 @@ function outsideAccountMenu(e) {
 function openAccountMenu() {
   if ($('#accountMenu')) return closeAccountMenu();
   const u = user();
+  $('#profileBtn').setAttribute('aria-expanded', 'true');
   const menu = document.createElement('div');
   menu.className = 'profile-menu';
   menu.id = 'accountMenu';
   menu.innerHTML = `
-    <div class="pm-title">${u.guest ? '游客模式 · 记录只存在这台设备' : '已登录 · 记录跟着账号走'}</div>
-    <a class="pm-item" href="/history" data-link><span class="pm-ava">🕘</span><span class="pm-name">观看记录</span></a>
-    <a class="pm-item" href="/fav" data-link><span class="pm-ava">⭐</span><span class="pm-name">我的收藏</span></a>
+    <div class="pm-title">${u.guest ? '游客模式 · 记录只存在这台设备' : esc(u.name) + ' · 记录已关联账号'}</div>
+    <a class="pm-item" href="/history" data-link><span class="pm-ava">${icon('history')}</span><span class="pm-name">观看记录</span></a>
+    <a class="pm-item" href="/fav" data-link><span class="pm-ava">${icon('save')}</span><span class="pm-name">我的收藏</span></a>
+    ${u.role === 'admin' ? `<a href="/sources" class="pm-item" data-link><span class="pm-ava">${icon('grid')}</span><span class="pm-name">片源管理</span><small id="sourceStatus"></small></a>` : ''}
     ${u.role === 'admin' ? '<a class="pm-item" href="/accounts" data-link><span class="pm-ava">👥</span><span class="pm-name">账号管理</span></a>' : ''}
     ${
       u.guest
@@ -285,6 +281,7 @@ function openAccountMenu() {
         : '<a class="pm-item" href="/api/logout"><span class="pm-ava">🚪</span><span class="pm-name">退出登录</span></a>'
     }`;
   document.body.appendChild(menu);
+  renderTopStatus(state.boot?.sources);
   const btn = $('#profileBtn');
   const r = btn.getBoundingClientRect();
   menu.style.top = r.bottom + 8 + 'px';
@@ -334,53 +331,81 @@ function cardHTML(it, cls = '') {
   </a>`;
 }
 
-function hotItemHTML(it) {
-  const pic = imgOf(it.pic);
-  const proxy = pic ? `/api/img?u=${encodeURIComponent(pic)}` : '';
-  return `<a class="hot-item" href="/vod/${encodeURIComponent(it.src)}/${encodeURIComponent(it.id)}" data-link>
-    <b class="hot-rank">${it.rank}</b>
-    ${pic ? `<img class="hot-thumb" src="${esc(pic)}" data-proxy="${esc(proxy)}" loading="lazy" referrerpolicy="no-referrer" alt="" />` : '<div class="hot-thumb"></div>'}
-    <div class="hot-info">
-      <div class="hot-name">${esc(it.name)}</div>
-      <div class="hot-sub">${esc([it.type, it.remarks || (it.epCount ? it.epCount + ' 集' : '')].filter(Boolean).join(' · '))}</div>
-    </div>
-  </a>`;
-}
+const icons = {
+  search:'<circle cx="10.8" cy="10.8" r="7.9"/><path d="m17 17 4.4 4.4"/>',
+  save:'<path d="M6 3h12q1.2 0 1.2 1.5V21L12 16.3 4.8 21V4.5Q4.8 3 6 3Z"/>',
+  history:'<path d="M3 10a9 9 0 1 1 1.5 7M2.8 4.5V10h5.5M12 7.5V12l3 2"/>',
+  home:'<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
+  grid:'<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>',
+  down:'<path d="m6 9 6 6 6-6"/>',
+  left:'<path d="m15 5-7 7 7 7"/>',
+  right:'<path d="m9 5 7 7-7 7"/>',
+  close:'<path d="m6 6 12 12m0-12L6 18"/>',
+  play:'<path d="M5.5 4Q5.5 1.8 7.7 3L21 11Q22.8 12 21 13L7.7 21Q5.5 22.2 5.5 20Z" fill="currentColor" stroke="none"/>',
+  info:'<circle cx="12" cy="12" r="9.2"/><path d="M12 11v5m0-9v.4"/>',
+  spark:'<path d="m10 3 2.2 6.8L19 12l-6.8 2.2L10 21l-2.2-6.8L1 12l6.8-2.2Z" fill="currentColor" stroke="none"/><path d="M19 2v5m-2.5-2.5h5"/>' ,
+  shuffle: '<path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5m-4 5a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/>',
+};
+const icon=(key,filled=false)=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="${filled?'currentColor':'none'}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${icons[key]}</svg>`;
 
-function sectionHTML({ key, title, items, moreHref }) {
-  if (!items || !items.length) return '';
-  return `<section class="section">
-    <div class="section-head">
-      <h2>${esc(title)}</h2>
-      <a class="more" href="${moreHref}" data-link>查看更多 ›</a>
-    </div>
-    <div class="grid">${items.map((it) => cardHTML(it)).join('')}</div>
-  </section>`;
-}
-
-/* ---------------- 顶栏 ---------------- */
+/* ---------------- 顶栏与搜索 ---------------- */
 function renderNav(active) {
   const cats = state.boot?.cats || [];
-  const html = cats
-    .map((c) => `<a href="${c.key === 'all' ? '/' : '/list/' + c.key}" data-link class="${active === c.key ? 'active' : ''}">${esc(c.name)}</a>`)
-    .join('');
-  $('#nav').innerHTML = `<a href="/" data-link class="${active === 'home' ? 'active' : ''}">首页</a>${html}`;
+  const main = ['movie', 'tv', 'variety', 'anime', 'doc'];
+  const link = ({ key, name }) => `<a href="${key === 'home' ? '/' : '/list/' + key}" data-link
+    class="${key === 'doc' ? 'optional' : ''} ${active === key ? 'here' : ''}" ${active === key ? 'aria-current="page"' : ''}>${esc(key === 'tv' ? '剧集' : name)}</a>`;
+  $('#nav').innerHTML = link({ key: 'home', name: '首页' }) + cats.filter((c) => main.includes(c.key)).map(link).join('') +
+    `<button id="moreBtn" aria-controls="more" aria-expanded="false" class="${active && active !== 'home' && !main.includes(active) ? 'here' : ''}">更多${icon('down')}</button>`;
+  $('#more').innerHTML = link({ key: 'all', name: '全部片库' }) + cats.filter((c) => !main.includes(c.key) || c.key === 'doc').map(link).join('') +
+    '<a href="/list/all?sort=hits" data-link>热播榜</a>';
+  $('#moreBtn').onclick = (e) => {
+    const opened = $('#more').hidden;
+    closeAccountMenu();
+    $('#more').hidden = !opened;
+    e.currentTarget.setAttribute('aria-expanded', opened);
+    $('#more').style.right = Math.max(12, innerWidth - e.currentTarget.getBoundingClientRect().right - 22) + 'px';
+  };
+  for (const a of $$('.dock a, .tools a')) {
+    const on = a.pathname === location.pathname || (a.pathname === '/list/all' && location.pathname.startsWith('/list/'));
+    a.classList.toggle('here', on);
+    if (on) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+}
+
+function closeMore() {
+  $('#more').hidden = true;
+  $('#moreBtn')?.setAttribute('aria-expanded', 'false');
 }
 
 function renderTopStatus(sources) {
-  // 顶栏「片源 ● N/M」只给管理员看（游客 / 普通成员没有片源管理入口）
-  const srcLink = document.querySelector('.topbar a[href="/sources"]');
-  if (srcLink) srcLink.style.display = state.boot?.user?.role === 'admin' ? '' : 'none';
-  if (!sources) return;
-  const online = sources.filter((s) => s.online).length;
-  const dot = $('#onlineDot');
-  const txt = $('#onlineText');
-  dot.className = 'online-dot ' + (online === 0 ? 'off' : online < sources.length / 2 ? 'wait' : '');
-  txt.textContent = `${online}/${sources.length}`;
+  const status = $('#sourceStatus');
+  if (status && sources) status.textContent = `${sources.filter((s) => s.online).length}/${sources.length} 在线`;
+}
+
+function showSuggestions() {
+  const q = $('#q').value.trim().toLowerCase();
+  const picks = (state.suggestions || []).filter((it) => it.name.toLowerCase().includes(q)).slice(0, 5);
+  $('#suggest').innerHTML = `<p class="muted">${picks.length ? (q ? '首页片单匹配' : '今日推荐') : '按回车搜索全部片源'}</p>` +
+    picks.map((it) => `<a class="result" href="${filmPath(it)}" data-link>${filmImage(it)}<span>${esc(it.name)}<small>${esc([it.year, it.type].filter(Boolean).join(' · '))}</small></span>${icon('right')}</a>`).join('');
+}
+
+function openSearch() {
+  closeAccountMenu();
+  closeMore();
+  $('#searchDialog').showModal();
+  showSuggestions();
+  $('#q').select();
 }
 
 async function ensureBoot() {
+  if (state.bootPending) return state.bootPending;
   if (state.boot) return state.boot;
+  state.bootPending = bootSession().finally(() => { state.bootPending = null; });
+  return state.bootPending;
+}
+
+async function bootSession() {
   state.boot = await api('/api/bootstrap');
   applyBrand();
   renderNav();
@@ -402,156 +427,244 @@ function applyBrand() {
   }
 }
 
-/* ---------------- 首页 ---------------- */
-async function renderHome() {
-  document.title = `${brand()} · 免费高清影视聚合`;
-  renderNav('home');
-  const history = getHistory();
-  let home;
-  try {
-    home = await api('/api/home');
-  } catch (e) {
-    $('#app').innerHTML = `<div class="empty"><div class="big">⚠️</div><p>${esc(e.message)}</p></div>`;
-    return;
-  }
-  renderTopStatus(await ensureBoot().then((b) => b.sources));
+const letters=`<svg class="lettering" viewBox="0 0 228 96" aria-hidden="true"><defs><linearGradient id="sandInk" x1="0" x2="0.2" y2="1"><stop stop-color="#fffefa"/><stop offset=".5" stop-color="#fff4dc"/><stop offset="1" stop-color="#ffcd88"/></linearGradient></defs><g fill="url(#sandInk)">
+<path d="M9 5Q26 8 30 15L26 26Q21 16 9 5ZM1 32Q15 32 24 42L19 51Q13 39 1 32ZM0 69Q8 72 13 66L35 29Q17 67 19 72L24 88L12 94L11 80Q10 75 0 69Z"/>
+<path d="M59 3L73 6L70 10V61L59 67ZM44 22L55 28Q48 43 27 56Q39 42 44 22ZM78 20Q94 27 103 40L98 52Q89 32 78 20ZM87 45L100 51Q77 86 24 95Q72 77 87 45Z"/>
+<path d="M132 11L143 15Q177 10 196 1L206 10L143 19V85H132ZM141 42H193L202 33L214 45H139ZM177 44H188V85H177ZM114 85H205L215 76L228 89H117Z"/>
+</g></svg>`;
+const dune=`<svg class="wordmark" viewBox="0 0 154 27" fill="none" stroke="currentColor" stroke-width="2.3" aria-label="DUNE"><path d="M1 2H13A11.5 11.5 0 0 1 13 25H1M44 1V13a12 12 0 0 0 24 0V1M87 26V14a12 12 0 0 1 24 0V26M130 2h23m-23 11.5h23M130 25h23"/></svg>`;
 
-  if (!home.items && !(home.sections || []).length) {
-    $('#app').innerHTML = `<div class="wrap">
-      <div class="loading-hero"><div class="spinner"></div><p>首次启动正在抓取片源，约 20 秒…</p></div>
-      <div class="skel-row">${Array.from({ length: 12 }, () => '<div class="skel-card"></div>').join('')}</div>
-    </div>`;
-    setTimeout(renderHome, 4000);
-    return;
-  }
+/* ---------------- 光影首页 ---------------- */
+// 只保存选片文案与美术信息，播放、集数、收藏都取自当前站点的索引。
+const features = [
+  { name: '沙丘', year: '2021', genres: ['科幻', '冒险'], duration: '2小时35分', y: 32,
+    wide: 'https://image.tmdb.org/t/p/original/jYEW5xZkZk2WTrdbMGAPFuBqbDc.jpg',
+    text: '在厄拉科斯，香料比黄金更珍贵。家族遭到背叛后，保罗走进沙海，寻找梦中反复出现的女孩。' },
+  { name: '云初令', year: '2026', genres: ['古装', '爱情'], y: 18,
+    text: '曾为夫家倾尽一切的云初，重回那段婚姻的起点。这一次，她要为自己和家人改写结局。' },
+  { name: '我们星球上的生命', year: '2023', genres: ['自然', '纪录片'], y: 31,
+    text: '从最初的单细胞生物到冰原上的猛犸象，穿越数十亿年，见证地球上的生命如何在一次次剧变中幸存。' },
+  { name: '牧神记', year: '2024', genres: ['国漫', '奇幻'], y: 21,
+    text: '大墟有一句祖训：天黑，别出门。从残老村走出的少年秦牧，偏要看看黑暗里藏着怎样的世界。' },
+];
 
-  const carousel = home.carousel || [];
-  const slides = carousel
-    .map(
-      (it, i) => `<div class="hero-slide ${i === 0 ? 'on' : ''}" data-slide="${i}">
-        <div class="hero-bg" style="background-image:url('${esc(imgOf(it.pic))}')"></div>
-        <div class="hero-body">
-          <span class="hero-kicker">今日推荐 · ${it.lineCount} 条线路${home.todayCount ? `<em class="hero-today"><i></i>24h 新增 ${home.todayCount} 部</em>` : ''}</span>
-          <h2>${esc(it.name)}</h2>
-          <div class="hero-meta">
-            ${scoreText(it) ? `<span>${scoreText(it)}</span>` : ''}
-            ${it.year ? `<span>${esc(it.year)}</span>` : ''}
-            ${it.area ? `<span>${esc(it.area)}</span>` : ''}
-            ${it.type ? `<span>${esc(it.type)}</span>` : ''}
-            ${it.remarks ? `<span>${esc(it.remarks)}</span>` : ''}
-          </div>
-          ${it.blurb ? `<p class="hero-blurb">${esc(it.blurb)}</p>` : ''}
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="/vod/${encodeURIComponent(it.src)}/${encodeURIComponent(it.id)}" data-link>▶ 立即观看</a>
-            <a class="btn btn-ghost" href="/list/${it.cat}" data-link>更多${esc((state.boot?.cats || []).find((c) => c.key === it.cat)?.name || '同类')}</a>
-          </div>
-        </div>
-        ${it.pic
-          ? `<a class="hero-poster" href="/vod/${encodeURIComponent(it.src)}/${encodeURIComponent(it.id)}" data-link>
-               <img src="${esc(it.pic)}" data-proxy="/api/img?u=${encodeURIComponent(it.pic)}" referrerpolicy="no-referrer" alt="${esc(it.name)}" />
-             </a>`
-          : ''}
-      </div>`
-    )
-    .join('');
-
-  const dots = carousel.map((_, i) => `<i class="${i === 0 ? 'on' : ''}" data-dot="${i}"></i>`).join('');
-
-  const historyRail = history.length
-    ? `<section class="section">
-        <div class="section-head"><h2>继续观看<span class="who">· ${esc(meName())}</span></h2><a class="more" href="javascript:;" id="clearHistory">清空记录</a></div>
-        <div class="rail">
-          ${history
-            .slice(0, 12)
-            .map((h) => {
-              const pic = imgOf(h.pic);
-              const pct = h.duration ? Math.min(100, Math.round((h.progress / h.duration) * 100)) : 0;
-              return `<div class="fav-item">
-                <a class="card" href="/play/${encodeURIComponent(h.src)}/${encodeURIComponent(h.id)}?ep=${h.ep || 0}${h.line != null ? '&line=' + h.line : ''}" data-link title="${esc(h.name)}">
-                  <div class="poster">
-                    ${pic ? `<img src="${esc(pic)}" data-proxy="/api/img?u=${encodeURIComponent(pic)}" referrerpolicy="no-referrer" loading="lazy" alt="" />` : ''}
-                    <span class="badge badge-remark">${pct > 0 ? pct + '%' : '继续'}</span>
-                  </div>
-                  <div class="card-title">${esc(h.name)}</div>
-                  <div class="card-sub">看到第 ${(h.ep || 0) + 1} 集 · ${fmtWhen(h.at)}</div>
-                </a>
-                <button class="item-del" data-del="hist" data-key="${esc(h.src + ':' + h.id)}" title="删除这条记录">×</button>
-              </div>`;
-            })
-            .join('')}
-        </div>
-      </section>`
-    : '';
-
-  const sections = (home.sections || [])
-    .map((s) => sectionHTML({ ...s, moreHref: `/list/${s.key}` }))
-    .join('');
-
-  // 快捷分类入口（按作品数，和分类页"共 N 部作品"一致）
-  const perCat = home.stats?.perCatTitles || home.stats?.perCat || {};
-  const quickCats = (state.boot?.cats || [])
-    .filter((c) => c.key !== 'other')
-    .map((c) => `<a class="quick-cat" href="/list/${c.key}" data-link><em>${c.icon}</em><b>${esc(c.name)}</b><span>${(perCat[c.key] || 0).toLocaleString()}</span></a>`)
-    .join('');
-
-  $('#app').innerHTML = `<div class="wrap">
-    <div class="hero">
-      <div class="hero-stage">${slides}${carousel.length > 1 ? `<div class="hero-dots">${dots}</div>` : ''}</div>
-      <aside class="hot-panel">
-        <div class="panel-head"><h3>🔥 热播榜</h3><a href="/list/all?sort=hits" data-link>全部 ›</a></div>
-        <div class="hot-list">${(home.hot || []).map(hotItemHTML).join('')}</div>
-      </aside>
-    </div>
-    <div class="quick-cats">${quickCats}</div>
-    ${historyRail}
-    <section class="rank-panel">
-      <div class="rank-head">
-        <h2>本周榜单</h2>
-        <div class="tabs" id="rankTabs">
-          <button class="tab on" data-type="new">🆕 新上线</button>
-          <button class="tab" data-type="score">⭐ 高分</button>
-          <button class="tab" data-type="lines">🔀 线路最多</button>
-        </div>
-      </div>
-      <div class="rank-grid" id="rankBody">
-        ${rankRowsHTML(
-          [...(home.sections || []).flatMap((s) => s.items)]
-            .filter((x, i, arr) => arr.findIndex((y) => y.name === x.name) === i)
-            .sort((a, b) => b.time - a.time)
-            .slice(0, 12)
-            .map((it, i) => ({ ...it, rank: i + 1 }))
-        )}
-      </div>
-    </section>
-    ${sections}
-    <div class="card-box" style="margin-top:10px">
-      <div class="panel-head"><h3>关于本站</h3></div>
-      <p class="desc" style="margin:0">全部内容免费、无需注册、无会员限制。播放地址实时聚合自 ${home.sourcesTotal || 0} 个公开采集接口（当前在线 ${home.sourcesOnline || 0} 个），
-      同一部片子通常有 2~5 条备用线路，一条卡顿或失效可直接在播放页切换线路。索引中共有 ${home.stats?.titles || 0} 部作品、${home.stats?.items || 0} 条片源记录。</p>
-    </div>
-  </div>`;
-
-  initCarousel(carousel.length);
-
-  // 榜单标签切换
-  const tabs = $$('#rankTabs .tab');
-  tabs.forEach((tab) => {
-    tab.onclick = async () => {
-      if (tab.classList.contains('on')) return;
-      tabs.forEach((t) => t.classList.remove('on'));
-      tab.classList.add('on');
-      $('#rankBody').innerHTML = Array.from({ length: 8 }, () => '<div class="skel-card" style="aspect-ratio:auto;height:78px"></div>').join('');
-      try {
-        const r = await api('/api/rank', { type: tab.dataset.type, limit: 12 });
-        $('#rankBody').innerHTML = rankRowsHTML(r.items);
-      } catch (e) {
-        $('#rankBody').innerHTML = `<p class="desc">${esc(e.message)}</p>`;
-      }
-    };
+function uniqueTitles(items) {
+  const seen = new Set();
+  return items.filter((it) => {
+    if (!it || !it.pic || seen.has(it.name)) return false;
+    seen.add(it.name);
+    return true;
   });
+}
 
-  const clear = $('#clearHistory');
-  if (clear) clear.onclick = () => { setHistory([]); renderHome(); toast('已清空观看记录'); };
+async function featuredItems(pool) {
+  // 慢查询不能拖住整页；保留已命中的精选，其他位置由首页片单补齐。
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2200);
+  return Promise.all(features.map(async (feature, frame) => {
+    const match = (it) => String(it.year) === feature.year &&
+      (it.name === feature.name || it.name === feature.name + feature.year);
+    let item = pool.find(match);
+    if (!item) {
+      // /list 只查站内索引，不触发在线跨源搜索。短暂复用命中项，避免返回首页时重复查库。
+      if (feature.cached?.until > Date.now()) item = feature.cached.item;
+      else {
+        const result = await api('/api/list', { wd: feature.name, year: feature.year, limit: 12 }, controller.signal).catch(() => null);
+        item = result?.items?.find(match);
+        if (item) feature.cached = { item, until: Date.now() + 120000 };
+      }
+    }
+    return item && { ...item, feature, frame };
+  })).finally(() => clearTimeout(timeout));
+}
+
+function filmPath(it, play = false) {
+  const id = `${encodeURIComponent(it.src)}/${encodeURIComponent(it.id)}`;
+  return play ? `/play/${id}${qs({ ep: it.ep ?? 0, line: it.line ?? 0 })}` : `/vod/${id}`;
+}
+
+function filmImage(it, mode = 'poster') {
+  const pic = imgOf(it.pic);
+  const wide = mode !== 'poster' && it.feature?.wide;
+  const proxy = pic ? `/api/img?u=${encodeURIComponent(pic)}` : '';
+  // 精选海报多处复用。走站内图片缓存，失败再试原图；普通片单仍优先直连。
+  const cached = !wide && it.feature && proxy;
+  const src = wide || cached || pic;
+  if (!src) return '';
+  return `<img alt="" referrerpolicy="no-referrer" decoding="async" ${mode === 'hero' ? 'fetchpriority="high"' : 'loading="lazy"'}
+    ${wide ? `class="wide" data-poster="${esc(pic)}"` : ''} data-proxy="${esc(cached ? pic : proxy)}" src="${esc(src)}" />`;
+}
+
+function tile(it, resume) {
+  const pct = it.duration > 0 ? Math.min(100, Math.max(0, Math.round(100 * it.progress / it.duration) || 0)) : 0;
+  const note = resume ? `第 ${Number(it.ep || 0) + 1} 集` : it.remarks?.match(/(?:更新至|第|全)\s*\d+集/)?.[0];
+  const sub = resume ? `看到 ${fmtDur(it.progress)} · ${fmtWhen(it.at)}` : [it.year, it.type, it.area].filter(Boolean).join(' · ');
+  return `<a class="tile${resume ? '' : ' card'}" href="${filmPath(it, resume)}" data-link title="${esc(it.name)}">
+    <span class="cover"><span class="cue">${icon(resume ? 'play' : 'info')}</span>
+      <span class="placeholder" aria-hidden="true">${esc(it.name)}</span>${filmImage(it)}
+      ${resume ? `<span class="progress" style="--progress:${pct}%"></span>` : ''}
+      ${note ? `<span class="note">${esc(note)}</span>` : ''}</span>
+    <strong>${esc(it.name)}</strong><small>${esc(sub)}</small></a>`;
+}
+
+function shelf(title, items, path, kind = '') {
+  if (!items.length) return '';
+  const resume = kind === 'history';
+  return `<section class="shelf ${kind}"><div class="shelfhead"><h2>${esc(title)}</h2>
+    ${kind === 'tonight' ? `<button class="shuffle" data-shuffle>${icon('shuffle')}换一批</button>` : ''}
+    <a class="link" href="${path}" data-link>查看全部${icon('right')}</a>
+    <div class="switcher"><button aria-label="上一组${esc(title)}" class="round" data-shift="-1">${icon('left')}</button>
+    <button aria-label="下一组${esc(title)}" class="round" data-shift="1">${icon('right')}</button></div></div>
+    <div class="strip${resume ? '' : ' grid'}">${items.map((it) => tile(it, resume)).join('')}</div></section>`;
+}
+
+function initFeature(root, slides) {
+  let current = 0;
+  const art = $('.art', root);
+  const copy = $('.copy', root);
+  const controls = $('.hero-showcase', root);
+  controls.innerHTML = slides.map((it, n) => `<button data-pick="${n}" data-caption="${esc(it.feature?.name || it.name)}" aria-label="切换到 ${esc(it.name)}" title="${esc(it.name)}">${filmImage(it, 'thumb')}</button>`).join('');
+  $('.switch', root).hidden = slides.length < 2;
+  const rand = (max) => (Math.random() * max).toFixed(1);
+  $('.dust', art).innerHTML = Array.from({ length: 54 }, () =>
+    `<i style="left:${rand(97)}%;top:${rand(85)}%;--d:${1 + Math.random()}px;--s:${6 + Math.random() * 5}s;--delay:-${rand(10)}s"></i>`).join('');
+
+  function show(n) {
+    current = (n + slides.length) % slides.length;
+    const it = slides[current];
+    const f = it.feature;
+    const name = f?.name || it.name;
+    const episode = it.remarks?.match(/(?:更新至|第|全)\s*\d+集/)?.[0] || (it.epCount > 1 ? it.epCount + '集' : '');
+    const meta = [it.year, ...(f?.genres || [it.type, it.area]), f?.duration || episode].filter(Boolean);
+    const last = getHistory().find((h) => h.src === it.src && h.id === it.id);
+    art.style.setProperty('--y', (f?.y ?? 22) + '%');
+    root.dataset.frame = it.frame ?? 2;
+    $('img', art)?.remove();
+    art.insertAdjacentHTML('afterbegin', filmImage(it, 'hero'));
+    copy.innerHTML = `<div class="enter"><div class="eyebrow">${icon('spark')}今日精选</div>
+      <div class="title"><h1 aria-label="${esc(name)}" class="${name.length > 3 ? 'long' : ''}">${f?.wide ? letters : esc(name)}</h1>${f?.wide ? dune : ''}</div>
+      <div class="meta">${meta.map(esc).join('<i></i>')}</div><p>${esc(f?.text || it.blurb || it.remarks)}</p>
+      <div class="actions"><a class="action primary" href="${filmPath(last || it, true)}" data-link>${icon('play')}${last ? '继续播放' : '立即播放'}</a>
+      <button class="action save"></button><a class="round" aria-label="影片详情" title="影片详情" href="${filmPath(it)}" data-link>${icon('info')}</a></div></div>`;
+    const save = $('.save', copy);
+    function paint(on) {
+      const label = on ? '已收藏' : '收藏';
+      save.setAttribute('aria-label', on ? '取消收藏' : label);
+      save.setAttribute('aria-pressed', on);
+      save.innerHTML = `${icon('save', on)}<span>${label}</span>`;
+    }
+    paint(getFav().some((x) => x.key === it.key));
+    save.onclick = () => {
+      const on = toggleFav(it);
+      paint(on);
+      toast(on ? `已加入收藏（${meName()}）` : '已取消收藏');
+    };
+    $$('button', controls).forEach((b, i) => {
+      b.classList.toggle('active', i === current);
+      b.setAttribute('aria-pressed', i === current);
+    });
+  }
+  $('#prev', root).onclick = () => show(current - 1);
+  $('#next', root).onclick = () => show(current + 1);
+  controls.onclick = (e) => {
+    const pick = e.target.closest('[data-pick]');
+    if (pick && +pick.dataset.pick !== current) show(+pick.dataset.pick);
+  };
+  let start;
+  root.ontouchstart = (e) => { start = e.touches.length === 1 && e.touches[0]; };
+  root.ontouchend = (e) => {
+    if (!start || slides.length < 2) return;
+    const end = e.changedTouches[0];
+    const dx = end.clientX - start.clientX;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(end.clientY - start.clientY)) show(current + (dx < 0 ? 1 : -1));
+    start = null;
+  };
+  show(0);
+}
+
+function bindShelves(root, pool, initial) {
+  let previous = initial;
+  const shuffle = $('[data-shuffle]', root);
+  if (shuffle) {
+    shuffle.hidden = pool.length < 2;
+    shuffle.onclick = () => {
+      const strip = $('.tonight .strip', root);
+      const deck = pool.filter((it) => !previous.includes(it));
+      if (deck.length < 12) deck.push(...previous);
+      for (let j = deck.length - 1; j > 0; j--) {
+        const k = Math.floor(Math.random() * (j + 1));
+        [deck[j], deck[k]] = [deck[k], deck[j]];
+      }
+      previous = deck.slice(0, 12);
+      strip.innerHTML = previous.map((it) => tile(it, false)).join('');
+      strip.scrollLeft = 0;
+    };
+  }
+  const observer = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      $('.switcher', target.parentElement).hidden = target.scrollWidth <= target.clientWidth + 1;
+    }
+  });
+  state.shelves = observer;
+  $$('.strip', root).forEach((el) => observer.observe(el));
+  root.onclick = (e) => {
+    const button = e.target.closest('[data-shift]');
+    if (!button) return;
+    const rail = $('.strip', button.closest('.shelf'));
+    const end = rail.scrollWidth - rail.clientWidth;
+    const dir = +button.dataset.shift;
+    const left = dir > 0 && rail.scrollLeft >= end - 3 ? 0 : dir < 0 && rail.scrollLeft < 3 ? end : rail.scrollLeft + dir * rail.clientWidth;
+    rail.scrollTo({ left, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  };
+}
+
+async function renderHome() {
+  document.title = `${brand()} · 家庭影院`;
+  renderNav('home');
+  $('#app').innerHTML = `<div class="cinema" id="home"><div class="loading-hero"><div class="spinner"></div>正在准备片单…</div></div>`;
+  const root = $('#home');
+  const home = await api('/api/home');
+  if (!root.isConnected) return;
+  const sections = home.sections || [];
+  const pool = uniqueTitles([...home.carousel, ...home.hot, ...sections.flatMap((s) => s.items)]);
+  if (!pool.length) {
+    $('.loading-hero', root).innerHTML = '<div class="spinner"></div>正在更新片库，稍后自动刷新…';
+    state.retryHome = setTimeout(() => { if (root.isConnected) render(); }, 4000);
+    return;
+  }
+  const featured = await featuredItems(pool);
+  if (!root.isConnected) return;
+  const slides = uniqueTitles([...featured, ...pool]).slice(0, 4);
+  const cats = Object.fromEntries(sections.map((s) => [s.key, s.items]));
+  const deck = uniqueTitles([...slides.slice(1), ...['movie', 'tv', 'doc', 'anime', 'variety'].flatMap((k) => cats[k]?.slice(0, 2) || []), ...pool]);
+  const tonight = deck.filter((it) => it.name !== slides[0].name).slice(0, 12);
+  state.suggestions = uniqueTitles([...slides, ...deck]);
+  root.innerHTML = `<section class="hero hero-stage" aria-label="精选推荐"><div class="art" aria-hidden="true"><div class="haze"></div><svg class="sands" aria-hidden="true" viewBox="0 0 1500 240" preserveAspectRatio="none"><defs>
+<linearGradient id="sand" x2=".14" y2="1"><stop stop-color="#e58941"/><stop offset=".35" stop-color="#b45122"/><stop offset="1" stop-color="#24181b"/></linearGradient>
+<linearGradient id="ridge" x2=".06" y2="1"><stop stop-color="#ffbd68"/><stop offset=".25" stop-color="#b35121"/><stop offset="1" stop-color="#391e18"/></linearGradient>
+<linearGradient id="lastDune" x2=".1" y2="1"><stop stop-color="#703619"/><stop offset=".37" stop-color="#341b13"/><stop offset="1" stop-color="#100e12"/></linearGradient>
+<linearGradient id="rim" x2="1" y2=".01"><stop stop-color="#ffd78d" stop-opacity="0"/><stop offset=".48" stop-color="#ffd78d"/><stop offset=".62" stop-color="#ffbd56" stop-opacity="0"/></linearGradient>
+</defs><path d="M0 36C270 13 439 75 636 98S784 104 896 117C1137 143 1313 31 1500 38V240H0Z" fill="url(#sand)"/><path d="M0 68C302 22 578 130 831 137C1154 146 1382 66 1500 42V240H0Z" fill="url(#lastDune)"/><path d="M0 72Q331 13 649 120T1500 91V240H0Z" fill="url(#ridge)"/><path d="M0 58C492 20 646 215 996 160S1326 66 1500 85V240H0Z" fill="url(#lastDune)"/><path d="M0 58C492 20 646 215 996 160S1326 66 1500 85" stroke="url(#rim)" fill="none" stroke-width="1.4"/></svg><div class="dust"></div></div><div class="copy" aria-live="polite"></div><div class="flex switch"><button class="round" id="prev" aria-label="上一部">${icon('left')}</button><div class="hero-showcase" id="heroShowcase" aria-label="推荐切换"></div><button class="round" id="next" aria-label="下一部">${icon('right')}</button></div></section>
+    <div class="catalog">
+      ${shelf('继续观看', getHistory().slice(0, 12), '/history', 'history')}
+      ${shelf('今晚看什么', tonight, '/list/all', 'tonight')}
+      ${sections.map((s) => shelf(({ movie: '电影精选', tv: '热播剧集', anime: '人气动漫', doc: '探索世界' })[s.key] || s.title, s.items, '/list/' + s.key)).join('')}
+    </div>`;
+  initFeature($('.hero', root), slides);
+  bindShelves(root, deck, tonight);
+  root.insertAdjacentHTML('afterend', `<section class="rank-panel"><div class="rank-head"><h2>片库榜单</h2>
+    <div class="tabs" id="rankTabs">${[['hot','热播'], ['new','新上线'], ['score','高分'], ['lines','多线路']].map(([key, label]) =>
+      `<button class="tab ${key === 'hot' ? 'on' : ''}" data-type="${key}">${label}</button>`).join('')}</div></div>
+    <div class="rank-grid" id="rankBody">${rankRowsHTML(home.hot)}</div></section>`);
+  const rows = $('#rankBody');
+  const tabs = $$('#rankTabs button');
+  for (const tab of tabs) tab.onclick = async () => {
+    tabs.forEach((b) => b.classList.toggle('on', b === tab));
+    try {
+      const items = tab.dataset.type === 'hot' ? home.hot : (await api('/api/rank', { type: tab.dataset.type, limit: 12 })).items;
+      if (tab.classList.contains('on')) rows.innerHTML = rankRowsHTML(items);
+    } catch (e) { if (tab.classList.contains('on')) rows.textContent = e.message; }
+  };
 }
 
 function rankRowsHTML(items) {
@@ -572,21 +685,9 @@ function rankRowsHTML(items) {
     .join('');
 }
 
-function initCarousel(count) {
-  clearInterval(state.carouselTimer);
-  if (count <= 1) return;
-  let i = 0;
-  const go = (n) => {
-    i = (n + count) % count;
-    $$('.hero-slide').forEach((s, k) => s.classList.toggle('on', k === i));
-    $$('.hero-dots i').forEach((d, k) => d.classList.toggle('on', k === i));
-  };
-  state.carouselTimer = setInterval(() => go(i + 1), 6500);
-  $$('.hero-dots i').forEach((d) => (d.onclick = () => go(Number(d.dataset.dot))));
-}
-
 /* ---------------- 列表页 ---------------- */
 async function renderList(cat, sp) {
+  const route = state.route;
   try {
     sessionStorage.setItem('hs.lastList', location.pathname + location.search);
   } catch {}
@@ -606,7 +707,9 @@ async function renderList(cat, sp) {
   let data;
   try {
     data = await api('/api/list', { cat, page, type, area, year, sort, limit: 36 });
+    if (route !== state.route) return;
   } catch (e) {
+    if (route !== state.route) return;
     $('#app').innerHTML = `<div class="wrap"><div class="empty"><div class="big">⚠️</div><p>${esc(e.message)}</p></div></div>`;
     return;
   }
@@ -697,6 +800,7 @@ function buildPager(page, pages, hrefOf) {
 
 /* ---------------- 搜索页 ---------------- */
 async function renderSearch(sp) {
+  const route = state.route;
   const wd = (sp.get('wd') || '').trim();
   document.title = wd ? `${wd} 的搜索结果 - ${brand()}` : `搜索 - ${brand()}`;
   renderNav();
@@ -709,7 +813,9 @@ async function renderSearch(sp) {
   let data;
   try {
     data = await api('/api/search', { wd, limit: 48 });
+    if (route !== state.route) return;
   } catch (e) {
+    if (route !== state.route) return;
     $('#app').innerHTML = `<div class="wrap"><div class="empty"><div class="big">⚠️</div><p>${esc(e.message)}</p></div></div>`;
     return;
   }
@@ -724,12 +830,15 @@ async function renderSearch(sp) {
 
 /* ---------------- 详情页 ---------------- */
 async function renderDetail(src, id) {
+  const route = state.route;
   renderNav();
   $('#app').innerHTML = `<div class="wrap"><div class="loading-hero"><div class="spinner"></div><p>正在汇总各站线路…</p></div></div>`;
   let data;
   try {
     data = await api('/api/detail', { src, id });
+    if (route !== state.route) return;
   } catch (e) {
+    if (route !== state.route) return;
     $('#app').innerHTML = /索引里没有|404/.test(e.message)
       ? notFoundHTML(e.message)
       : `<div class="wrap"><div class="empty"><div class="big">⚠️</div><p>${esc(e.message)}</p></div></div>`;
@@ -1006,13 +1115,16 @@ function ensureHls() {
 }
 
 async function renderPlay(src, id, sp) {
+  const route = state.route;
   renderNav();
-  clearInterval(state.carouselTimer);
+  $('#app').innerHTML = '<div class="loading-hero"><div class="spinner"></div>正在准备播放线路…</div>';
   let data;
   try {
     // 播放页需要完整线路表（URL 里的 line 序号要对得上），所以拿全量
     data = await api('/api/detail', { src, id, full: 1 });
+    if (route !== state.route) return;
   } catch (e) {
+    if (route !== state.route) return;
     $('#app').innerHTML = /索引里没有|404/.test(e.message)
       ? notFoundHTML(e.message)
       : `<div class="wrap"><div class="empty"><div class="big">⚠️</div><p>${esc(e.message)}</p></div></div>`;
@@ -1096,7 +1208,8 @@ async function renderPlay(src, id, sp) {
 
   await ensureHls(); // 播放器内核按需加载（首屏不加载），加载完再初始化
   initPlayer({ video: $('#video'), overlay: $('#overlay'), it, line: lines[lineIdx], epIdx });
-  // 播放页也标一下最快线路（不改变当前选择，只给个参考）
+  // 播放页标出最快线路；若是从首页「立即播放 / 继续播放」这类默认入口进来的（URL 没带 ln=），
+  // 直接自动切到测速最快的那条（v38 首页改成直链播放后，这条路绕开了详情页的自动选线）
   if (lines.length > 1) {
     api('/api/probe', { src: it.src, id: it.id })
       .then((p) => {
@@ -1109,6 +1222,11 @@ async function renderPlay(src, id, sp) {
           const opt = sel.options[idx];
           if (opt && !opt.textContent.includes('⚡')) opt.textContent += ' ⚡最快';
         }
+        if (!wantLn && idx >= 0 && idx !== lineIdx) {
+          const best = lines[idx];
+          toast(`已自动切到最快线路：${best.srcName}`);
+          nav(`/play/${encodeURIComponent(best.src)}/${encodeURIComponent(best.id)}?line=${idx}&ln=${encodeURIComponent(best.line)}&ep=${epIdx}`, { replace: true });
+        }
       })
       .catch(() => {});
   }
@@ -1116,7 +1234,8 @@ async function renderPlay(src, id, sp) {
   const activeRow = $('#epList .ep-row.on');  if (activeRow) activeRow.scrollIntoView({ block: 'center' });
 
   const go = (l, e) => {
-    nav(`/play/${encodeURIComponent(it.src)}/${encodeURIComponent(it.id)}?line=${l}&ep=${e}`);
+    // 带上线路名 ln：之后刷新/前进后退都能定位到同一条线路，也不会被"自动选最快"覆盖掉用户的手动选择
+    nav(`/play/${encodeURIComponent(it.src)}/${encodeURIComponent(it.id)}?line=${l}&ln=${encodeURIComponent(lines[l]?.line || '')}&ep=${e}`);
   };
 
   $('#lineSel').onchange = (e) => go(Number(e.target.value), 0);
@@ -1680,6 +1799,7 @@ function initPlayer({ video, overlay, it, line, epIdx }) {
 
 /* ---------------- 片源管理页 ---------------- */
 async function renderSources() {
+  const route = state.route;
   document.title = `片源管理 - ${brand()}`;
   renderNav();
   // 只有管理员能进；游客 / 普通成员直接给锁定页（服务端同样会 403）
@@ -1691,7 +1811,9 @@ async function renderSources() {
   let data;
   try {
     data = await api('/api/sources');
+    if (route !== state.route) return;
   } catch (e) {
+    if (route !== state.route) return;
     $('#app').innerHTML = `<div class="wrap"><div class="empty"><div class="big">⚠️</div><p>${esc(e.message)}</p></div></div>`;
     return;
   }
@@ -2020,6 +2142,7 @@ function renderHistory() {
 
 /* ---------------- 家庭成员管理页 ---------------- */
 function renderAccounts() {
+  const route = state.route;
   document.title = `账号管理 - ${brand()}`;
   renderNav();
   const u = user();
@@ -2033,7 +2156,9 @@ function renderAccounts() {
     let data;
     try {
       data = await api('/api/users');
+      if (route !== state.route) return;
     } catch (e) {
+      if (route !== state.route) return;
       $('#app').innerHTML = `<div class="wrap"><div class="empty"><div class="big">⚠️</div><p>${esc(e.message)}</p></div></div>`;
       return;
     }
@@ -2166,7 +2291,11 @@ function renderAccounts() {
 
 /* ---------------- 路由 ---------------- */
 async function render() {
-  clearInterval(state.carouselTimer);
+  const route = ++state.route;
+  state.shelves?.disconnect();
+  clearTimeout(state.retryHome);
+  closeMore();
+  $('#searchDialog').close();
   document.onkeydown = null;
   document.onkeyup = null;
   cleanupPlayer();
@@ -2175,10 +2304,13 @@ async function render() {
   const url = new URL(location.href);
   const p = url.pathname;
   const back = $('#backBtn');
-  if (back) back.hidden = p === '/' || p === '/index.html';
+  back.hidden = p === '/' || p === '/index.html';
+  document.body.classList.toggle('is-home', back.hidden);
+  document.body.classList.toggle('is-playing', p.startsWith('/play/'));
   window.scrollTo({ top: 0 });
   try {
     await ensureBoot();
+    if (route !== state.route) return;
     if (p === '/' || p === '/index.html') return await renderHome();
     if (p === '/sources') return await renderSources();
     if (p === '/fav') return renderFav();
@@ -2197,6 +2329,7 @@ async function render() {
     }
     $('#app').innerHTML = `<div class="wrap"><div class="empty"><div class="big">🧭</div><p>页面不存在</p><p><a class="text-toggle" href="/" data-link>回首页</a></p></div></div>`;
   } catch (e) {
+    if (route !== state.route) return;
     console.error(e);
     $('#app').innerHTML = `<div class="wrap"><div class="empty"><div class="big">⚠️</div><p>${esc(e.message)}</p></div></div>`;
   }
@@ -2241,7 +2374,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[data-link]');
-  if (!a) return;
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   const href = a.getAttribute('href');
   if (!href || href.startsWith('javascript:') || a.target === '_blank') return;
   e.preventDefault();
@@ -2262,10 +2395,15 @@ document.addEventListener('error', (e) => {
   if (img && img.tagName === 'IMG') {
     const p = img.closest('.poster');
     if (p) p.classList.remove('loading');
-    if (img.dataset.proxy && !img.dataset.fb) {
+    if (img.dataset.poster) {
+      img.classList.remove('wide');
+      img.src = img.dataset.poster;
+      delete img.dataset.poster;
+    } else if (img.dataset.proxy && !img.dataset.fb) {
       img.dataset.fb = '1';
       img.src = img.dataset.proxy;
     } else {
+      if (img.closest('.cinema')) img.hidden = true;
       img.classList.add('loaded');
     }
   }
@@ -2273,6 +2411,26 @@ document.addEventListener('error', (e) => {
 
 window.addEventListener('popstate', render);
 
+$$('[data-icon]').forEach((el) => { el.outerHTML = icon(el.dataset.icon); });
+const dialog = $('#searchDialog');
+$('#openSearch').onclick = openSearch;
+$('#q').oninput = showSuggestions;
+$('.close', dialog).onclick = () => dialog.close();
+dialog.onclick = (e) => {
+  if (e.target !== dialog) return;
+  const r = dialog.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+};
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#moreBtn, #more')) closeMore();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeMore(); closeAccountMenu(); }
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || dialog.open || e.target.closest('input,textarea,select,[contenteditable]')) return;
+  e.preventDefault();
+  openSearch();
+});
+window.addEventListener('resize', closeMore);
 $('#searchForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const wd = $('#q').value.trim();
@@ -2281,6 +2439,7 @@ $('#searchForm').addEventListener('submit', (e) => {
 
 $('#profileBtn').addEventListener('click', (e) => {
   e.stopPropagation();
+  closeMore();
   openAccountMenu();
 });
 $('#backBtn').addEventListener('click', (e) => {

@@ -6,35 +6,36 @@
 <title>澜影 · 免费高清影视聚合</title>
 <meta name="description" content="澜影：全网多线路影视聚合，电影、电视剧、综艺、动漫、短剧、纪录片全部免费，无需注册、无广告弹窗，多源备份不卡顿。" />
 <meta name="keywords" content="澜影,免费电影,在线观看,高清影视,电视剧,动漫,综艺,短剧,m3u8,多线路" />
-<meta name="theme-color" content="#0b0d12" />
-<link rel="icon" href="/assets/img/logo.svg" type="image/svg+xml" />
-<link rel="apple-touch-icon" href="/assets/img/logo.svg" />
-<link rel="stylesheet" href="/assets/css/app.css?v=34" />
+<meta name="theme-color" content="#080b0f" />
+<link rel="icon" href="/assets/img/logo.svg?v=3" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/assets/img/logo.svg?v=3" />
+<link rel="stylesheet" href="/assets/css/app.css?v=38" />
 </head>
 <body>
-<header class="topbar">
-  <div class="wrap topbar-inner">
-    <button class="back-btn" id="backBtn" type="button" aria-label="返回" title="返回上一页">←</button>
-    <a class="logo" href="/" data-link>
-      <img class="logo-mark" src="/assets/img/logo.svg" width="32" height="32" alt="" />
-      <span class="logo-text" id="brandText">澜影</span>
-    </a>
-    <nav class="nav" id="nav"></nav>
-    <form class="searchbox" id="searchForm" role="search">
-      <input id="q" name="wd" type="search" placeholder="搜索片名 / 演员 / 导演" autocomplete="off" />
-      <button type="submit" aria-label="搜索">搜索</button>
-    </form>
-    <div class="top-actions">
-      <button class="profile-btn" id="profileBtn" type="button" title="账号 / 我的记录">
-        <span class="profile-ava" id="profileEmoji">🙂</span>
-        <span class="profile-name" id="profileName">我</span>
-      </button>
-      <a href="/history" class="ghost-btn" data-link>历史记录</a>
-      <a href="/fav" class="ghost-btn" data-link>收藏</a>
-      <a href="/sources" class="ghost-btn" data-link>片源 <span class="online-dot" id="onlineDot"></span><span id="onlineText">--</span></a>
-    </div>
+<header class="cinema mast">
+  <div class="identity">
+    <button id="backBtn" hidden type="button" aria-label="返回" title="返回上一页"><i data-icon="left"></i></button>
+    <a class="logo" href="/" data-link><svg viewBox="0 0 44 44" aria-hidden="true"><path fill="#6ce7cc" d="M7 8Q7 1 14 4L39 18Q45 22 39 26L14 40Q7 43 7 36V31C18 30 24 19 34 22 23 16 17 29 2 25 14 24 24 9 35 19L16 9Q13 8 13 12V18L7 21Z"/><path fill="#e1fff7" d="M1 21Q8 21 15 15T31 16C19 12 14 27 1 21"/></svg><span id="brandText">澜影</span></a>
   </div>
+  <nav id="nav" aria-label="频道"></nav>
+  <div class="tools"><button class="search" id="openSearch" aria-label="搜索影片或演员"><i data-icon="search"></i><span>搜索影片、演员</span><kbd>/</kbd></button><a class="history-link" data-link href="/history" title="观看历史" aria-label="观看历史"><i data-icon="history"></i></a><a class="saved" data-link href="/fav" title="我的收藏" aria-label="我的收藏"><i data-icon="save"></i></a><button class="avatar" id="profileBtn" aria-label="游客菜单" aria-expanded="false">客</button></div>
+  <div class="pop" id="more" hidden></div>
 </header>
+<dialog class="cinema" id="searchDialog" aria-labelledby="searchTitle">
+  <button class="round close" aria-label="关闭搜索"><i data-icon="close"></i></button>
+  <h2 id="searchTitle">搜索</h2>
+  <form id="searchForm" role="search"><i data-icon="search"></i>
+    <input type="search" id="q" name="wd" required placeholder="片名、演员或导演" autocomplete="off" aria-label="搜索关键词" />
+    <button type="submit">搜全站</button>
+  </form>
+  <div id="suggest"></div>
+</dialog>
+<div class="cinema dock" role="navigation" aria-label="快捷导航">
+  <a href="/" data-link><i data-icon="home"></i>首页</a>
+  <a href="/list/all" data-link><i data-icon="grid"></i>片库</a>
+  <a href="/history" data-link><i data-icon="history"></i>历史</a>
+  <a href="/fav" data-link><i data-icon="save"></i>收藏</a>
+</div>
 
 <main id="app" class="app">
   <div class="loading-hero">
@@ -58,6 +59,6 @@
 <div id="toast" class="toast"></div>
 
 <!-- hls.js 由播放页按需加载（见 app.js 的 ensureHls），首屏省 122KB(gzip) -->
-<script type="module" src="/assets/js/app.js?v=37"></script>
+<script type="module" src="/assets/js/app.js?v=39"></script>
 </body>
 </html>
