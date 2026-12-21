@@ -20,6 +20,7 @@
 | HLS 播放 | 直连 m3u8；失败自动降级走本地代理（`/api/hls` + `/api/seg`）绕开 Referer/CORS |
 | 账号体系 | scrypt 加盐哈希 + HMAC 签名会话；每人的观看记录/收藏独立存服务端，跨设备同步 |
 | 游客码 | 可选的弱口令访客通道，记录只留在本机 |
+| 权限 | 片源管理 / 账号管理仅管理员可用（服务端 403 校验），游客与普通成员看不到入口 |
 | 一键下载 | 边拉分片边用 ffmpeg 转封装成 MP4（`-c copy`，不重编码） |
 | 性能 | 首屏传输 216KB → **58KB**（hls.js 按需加载 + JSON gzip + 手机端关闭重特效） |
 
@@ -100,6 +101,7 @@ node server/index.mjs
     "port": 8899,
     "accessKey": "",
     "indexDepth": 3,
+    "crawlPages": 2,
     "blockedTypes": []
   },
   "sources": [
@@ -114,6 +116,7 @@ node server/index.mjs
 | `site.name` / `slogan` | 站点名与副标题，logo、标题、页脚跟着变 |
 | `site.accessKey` | 游客码；留空即关闭访客通道 |
 | `site.indexDepth` | 每个源抓多少「最新页」，越大索引越厚、首轮越久 |
+| `site.crawlPages` | 后台分类队列每轮每个分类抓多少页（默认 2）；这两个值也可以在网站「片源管理 → 抓取设置」里直接改 |
 | `site.blockedTypes` | 按**源站分类名**屏蔽，命中不入索引 |
 | `sources[].weight` | 越大越优先（海报/信息/线路排序） |
 | `sources[].pool` | 内容池标记：同一片库的镜像搜索时按池去重 |
